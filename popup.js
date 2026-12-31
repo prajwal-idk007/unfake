@@ -1,6 +1,7 @@
 const DEFAULTS = {
   enabled: true,
   mode: "tag",
+  theme: "auto",
   showScore: true,
   autoScan: true,
   pausedSites: []
@@ -20,7 +21,9 @@ const statusText = document.getElementById("statusText");
 const modeHint = document.getElementById("modeHint");
 const siteNameEl = document.getElementById("siteName");
 const pauseSiteBtn = document.getElementById("pauseSiteBtn");
-const modeButtons = Array.from(document.querySelectorAll(".seg-btn"));
+const modeButtons = Array.from(document.querySelectorAll(".seg-btn[data-mode]"));
+const themeButtons = Array.from(document.querySelectorAll(".theme-btn"));
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
 let state = { ...DEFAULTS };
 let currentHost = null;
@@ -85,9 +88,15 @@ function formatStatus(isPaused) {
   return "Active";
 }
 
+function applyTheme() {
+  const dark = state.theme === "dark" || (state.theme === "auto" && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+
 function render() {
   const isPaused = Boolean(currentHost && state.pausedSites.includes(currentHost));
 
+  applyTheme();
   enabledToggle.checked = state.enabled;
   scoreToggle.checked = state.showScore;
   autoScanToggle.checked = state.autoScan;
@@ -95,6 +104,11 @@ function render() {
 
   for (const btn of modeButtons) {
     const active = btn.dataset.mode === state.mode;
+    btn.setAttribute("aria-checked", String(active));
+    btn.tabIndex = active ? 0 : -1;
+  }
+  for (const btn of themeButtons) {
+    const active = btn.dataset.theme === state.theme;
     btn.setAttribute("aria-checked", String(active));
     btn.tabIndex = active ? 0 : -1;
   }
@@ -140,19 +154,25 @@ autoScanToggle.addEventListener("change", () => {
   saveState({ autoScan: autoScanToggle.checked });
 });
 
-modeButtons.forEach((btn, idx) => {
-  btn.addEventListener("click", () => {
-    saveState({ mode: btn.dataset.mode });
+function bindRadioGroup(buttons, key, datasetProp) {
+  buttons.forEach((btn, idx) => {
+    btn.addEventListener("click", () => {
+      saveState({ [key]: btn.dataset[datasetProp] });
+    });
+    btn.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const step = e.key === "ArrowRight" ? 1 : -1;
+      const next = buttons[(idx + step + buttons.length) % buttons.length];
+      next.focus();
+      saveState({ [key]: next.dataset[datasetProp] });
+    });
   });
-  btn.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    const step = e.key === "ArrowRight" ? 1 : -1;
-    const next = modeButtons[(idx + step + modeButtons.length) % modeButtons.length];
-    next.focus();
-    saveState({ mode: next.dataset.mode });
-  });
-});
+}
+
+bindRadioGroup(modeButtons, "mode", "mode");
+bindRadioGroup(themeButtons, "theme", "theme");
+darkQuery.addEventListener("change", applyTheme);
 
 pauseSiteBtn.addEventListener("click", () => {
   if (!currentHost) return;

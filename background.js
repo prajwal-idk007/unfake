@@ -1,6 +1,7 @@
 const DEFAULTS = {
   enabled: true,
   mode: "tag",
+  theme: "auto",
   showScore: true,
   autoScan: true,
   pausedSites: [],
