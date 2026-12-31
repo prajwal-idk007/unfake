@@ -194,6 +194,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       await chrome.storage.session.set({
         [MODEL_KEY]: {
           status: msg.status,
+          progress: typeof msg.progress === "number" ? msg.progress : null,
           backend: msg.backend || null,
           error: msg.error || null
         }
@@ -206,7 +207,25 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "GET_MODEL_STATUS") {
     (async () => {
       const data = await chrome.storage.session.get(MODEL_KEY);
-      sendResponse(data[MODEL_KEY] || { status: "idle", backend: null, error: null });
+      sendResponse(
+        data[MODEL_KEY] || { status: "idle", progress: null, backend: null, error: null }
+      );
+    })();
+    return true;
+  }
+
+  if (msg.type === "WARMUP_MODEL") {
+    (async () => {
+      try {
+        await ensureOffscreen();
+        const res = await chrome.runtime.sendMessage({
+          target: "offscreen",
+          type: "WARMUP_MODEL"
+        });
+        sendResponse({ ok: !res?.error, ...res });
+      } catch (err) {
+        sendResponse({ ok: false, error: err.message });
+      }
     })();
     return true;
   }

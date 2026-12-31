@@ -24,6 +24,7 @@ const modeButtons = Array.from(document.querySelectorAll(".seg-btn"));
 
 let state = { ...DEFAULTS };
 let currentHost = null;
+let modelStatus = { status: "idle", progress: null, backend: null, error: null };
 
 function hasStorage() {
   return typeof chrome !== "undefined" && Boolean(chrome.storage?.local);
@@ -60,6 +61,30 @@ async function detectActiveHost() {
   }
 }
 
+async function loadModelStatus() {
+  if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return modelStatus;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "GET_MODEL_STATUS" });
+    return res || modelStatus;
+  } catch {
+    return modelStatus;
+  }
+}
+
+function formatStatus(isPaused) {
+  if (!state.enabled) return "Off";
+  if (isPaused) return "Paused on this site";
+  if (modelStatus.status === "downloading") {
+    return typeof modelStatus.progress === "number"
+      ? `Downloading model ${modelStatus.progress}%`
+      : "Downloading model...";
+  }
+  if (modelStatus.status === "loading") return "Loading model...";
+  if (modelStatus.status === "error") return "Model unavailable";
+  if (modelStatus.status === "ready") return "Ready";
+  return "Active";
+}
+
 function render() {
   const isPaused = Boolean(currentHost && state.pausedSites.includes(currentHost));
 
@@ -72,14 +97,7 @@ function render() {
     btn.setAttribute("aria-checked", String(btn.dataset.mode === state.mode));
   }
   modeHint.textContent = MODE_HINTS[state.mode] || MODE_HINTS.tag;
-
-  if (!state.enabled) {
-    statusText.textContent = "Off";
-  } else if (isPaused) {
-    statusText.textContent = "Paused on this site";
-  } else {
-    statusText.textContent = "Active";
-  }
+  statusText.textContent = formatStatus(isPaused);
 
   if (currentHost) {
     siteNameEl.textContent = currentHost;
@@ -94,8 +112,20 @@ function render() {
   }
 }
 
+async function warmupIfNeeded() {
+  if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return;
+  try {
+    await chrome.runtime.sendMessage({ type: "WARMUP_MODEL" });
+  } catch {
+    // Ignore if popup closes before warmup returns
+  }
+}
+
 enabledToggle.addEventListener("change", () => {
   saveState({ enabled: enabledToggle.checked });
+  if (enabledToggle.checked && (modelStatus.status === "idle" || modelStatus.status === "error")) {
+    warmupIfNeeded();
+  }
 });
 
 scoreToggle.addEventListener("change", () => {
@@ -123,11 +153,28 @@ pauseSiteBtn.addEventListener("click", () => {
   saveState({ pausedSites: Array.from(set) });
 });
 
+if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && changes.modelStatus?.newValue) {
+      modelStatus = changes.modelStatus.newValue;
+      render();
+    }
+  });
+}
+
 async function init() {
-  const [loaded, host] = await Promise.all([loadState(), detectActiveHost()]);
+  const [loaded, host, status] = await Promise.all([
+    loadState(),
+    detectActiveHost(),
+    loadModelStatus()
+  ]);
   state = loaded;
   currentHost = host;
+  modelStatus = status;
   render();
+  if (state.enabled && modelStatus.status === "idle") {
+    warmupIfNeeded();
+  }
 }
 
 init();
