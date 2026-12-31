@@ -9,8 +9,8 @@ mkdir -p "$OUT_DIR"
 
 files=(
   "ort.webgpu.min.js"
-  "ort-wasm-simd-threaded.jsep.mjs"
-  "ort-wasm-simd-threaded.jsep.wasm"
+  "ort-wasm-simd-threaded.asyncify.mjs"
+  "ort-wasm-simd-threaded.asyncify.wasm"
 )
 
 for file in "${files[@]}"; do

@@ -140,7 +140,8 @@ function preprocessCrop(bitmap, shortEdge) {
   const dx = Math.round((INPUT_SIZE - w) / 2);
   const dy = Math.round((INPUT_SIZE - h) / 2);
 
-  cropCtx.clearRect(0, 0, INPUT_SIZE, INPUT_SIZE);
+  cropCtx.fillStyle = "#ffffff";
+  cropCtx.fillRect(0, 0, INPUT_SIZE, INPUT_SIZE);
   cropCtx.imageSmoothingEnabled = true;
   cropCtx.imageSmoothingQuality = "high";
   cropCtx.drawImage(bitmap, dx, dy, w, h);
@@ -182,15 +183,27 @@ async function runPass(session, bitmap, shortEdge) {
 async function analyzeWithModel(buffer) {
   const session = await getSession();
   const bitmap = await createImageBitmap(new Blob([buffer]));
-  const logit = await runPass(session, bitmap, 440);
-  const score = plattScore(logit);
+  try {
+    let score = plattScore(await runPass(session, bitmap, 440));
+    let multiCrop = false;
 
-  return {
-    verdict: classifyScore(score),
-    score: Number(score.toFixed(4)),
-    source: "ml",
-    backend: activeBackend
-  };
+    if (score >= 0.50 && score < 0.95) {
+      multiCrop = true;
+      const s576 = plattScore(await runPass(session, bitmap, 576));
+      const s768 = plattScore(await runPass(session, bitmap, 768));
+      score = Math.max(score, s576, s768);
+    }
+
+    return {
+      verdict: classifyScore(score),
+      score: Number(score.toFixed(4)),
+      source: "ml",
+      backend: activeBackend,
+      multiCrop
+    };
+  } finally {
+    bitmap.close();
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
