@@ -1,6 +1,9 @@
 const MODEL_URL =
   "https://huggingface.co/s-gehring/detectra-openfake/resolve/main/model.onnx";
 const MODEL_CACHE = "deslop-model-v1";
+const INPUT_SIZE = 384;
+const MEAN = [0.485, 0.456, 0.406];
+const STD = [0.229, 0.224, 0.225];
 
 ort.env.wasm.wasmPaths = chrome.runtime.getURL("libs/");
 // Offscreen pages are not cross-origin isolated for SharedArrayBuffer
@@ -8,6 +11,8 @@ ort.env.wasm.numThreads = 1;
 
 let sessionPromise = null;
 let activeBackend = null;
+const cropCanvas = new OffscreenCanvas(INPUT_SIZE, INPUT_SIZE);
+const cropCtx = cropCanvas.getContext("2d", { willReadFrequently: true });
 
 async function reportStatus(status, extra = {}) {
   try {
@@ -128,6 +133,66 @@ async function fetchImageBuffer(url) {
   return await res.arrayBuffer();
 }
 
+function preprocessCrop(bitmap, shortEdge) {
+  const scale = shortEdge / Math.min(bitmap.width, bitmap.height);
+  const w = Math.round(bitmap.width * scale);
+  const h = Math.round(bitmap.height * scale);
+  const dx = Math.round((INPUT_SIZE - w) / 2);
+  const dy = Math.round((INPUT_SIZE - h) / 2);
+
+  cropCtx.clearRect(0, 0, INPUT_SIZE, INPUT_SIZE);
+  cropCtx.imageSmoothingEnabled = true;
+  cropCtx.imageSmoothingQuality = "high";
+  cropCtx.drawImage(bitmap, dx, dy, w, h);
+
+  const rgba = cropCtx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE).data;
+  const plane = INPUT_SIZE * INPUT_SIZE;
+  const tensor = new Float32Array(3 * plane);
+
+  for (let i = 0; i < plane; i += 1) {
+    const p = i * 4;
+    tensor[i] = (rgba[p] / 255 - MEAN[0]) / STD[0];
+    tensor[plane + i] = (rgba[p + 1] / 255 - MEAN[1]) / STD[1];
+    tensor[plane * 2 + i] = (rgba[p + 2] / 255 - MEAN[2]) / STD[2];
+  }
+  return tensor;
+}
+
+// Official Platt scaling constants from s-gehring/detectra-openfake
+function plattScore(logit) {
+  return 1 / (1 + Math.exp(-(0.552 * logit + 0.1933)));
+}
+
+function classifyScore(score) {
+  if (score >= 0.95) return "likely_ai";
+  if (score >= 0.70) return "uncertain";
+  return "likely_real";
+}
+
+async function runPass(session, bitmap, shortEdge) {
+  const data = preprocessCrop(bitmap, shortEdge);
+  const feeds = {
+    pixel_values: new ort.Tensor("float32", data, [1, 3, INPUT_SIZE, INPUT_SIZE]),
+    video: new ort.Tensor("bool", [false], [1])
+  };
+  const outputs = await session.run(feeds);
+  return Number(outputs.logits.data[0]);
+}
+
+async function analyzeWithModel(buffer) {
+  const session = await getSession();
+  const bitmap = await createImageBitmap(new Blob([buffer]));
+  const logit = await runPass(session, bitmap, 440);
+  const score = plattScore(logit);
+
+  return {
+    verdict: classifyScore(score),
+    score: Number(score.toFixed(4)),
+    source: "ml",
+    backend: activeBackend
+  };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== "offscreen") return;
 
@@ -160,12 +225,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           return;
         }
 
-        await getSession();
+        const result = await analyzeWithModel(buffer);
         sendResponse({
-          verdict: "likely_real",
-          score: 0,
-          source: "none",
-          backend: activeBackend,
+          ...result,
           ms: Math.round(performance.now() - start)
         });
       } catch (err) {
