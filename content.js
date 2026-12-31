@@ -2,6 +2,7 @@
   const DEFAULTS = {
     enabled: true,
     mode: "tag",
+    theme: "auto",
     showScore: true,
     autoScan: true,
     pausedSites: []
@@ -279,6 +280,69 @@
       border-color: #dcdce0;
     }
 
+    [data-theme="dark"] .box.mode-blur {
+      background: rgba(0, 0, 0, 0.28);
+    }
+
+    [data-theme="dark"] .box.mode-block {
+      background: #1c1c1e;
+      border-color: #2c2c30;
+    }
+
+    [data-theme="dark"] .mode-block .panel {
+      color: #f5f5f7;
+    }
+
+    [data-theme="dark"] .mode-block .panel-sub {
+      color: #a0a0a8;
+    }
+
+    [data-theme="dark"] .mode-block .meter-track {
+      background: #323236;
+    }
+
+    [data-theme="dark"] .mode-block .meter-fill {
+      background: #f5f5f7;
+    }
+
+    [data-theme="dark"] .mode-block .btn-primary {
+      background: #f5f5f7;
+      color: #111111;
+    }
+
+    [data-theme="dark"] .mode-block .btn-ghost {
+      background: #2c2c30;
+      color: #f5f5f7;
+      border-color: #3c3c42;
+    }
+
+    [data-theme="dark"] .mode-block .btn:focus-visible {
+      outline-color: #f5f5f7;
+    }
+
+    [data-theme="dark"] .pill-muted {
+      background: rgba(34, 34, 38, 0.92);
+      color: #f5f5f7;
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    [data-theme="dark"] .pill-muted .meter-track {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    [data-theme="dark"] .pill-muted .meter-fill {
+      background: #f5f5f7;
+    }
+
+    [data-theme="dark"] .pill-muted .pill-action {
+      background: rgba(255, 255, 255, 0.14);
+      color: #f5f5f7;
+    }
+
+    [data-theme="dark"] .pill-muted:focus-visible {
+      outline-color: #f5f5f7;
+    }
+
     .toast {
       position: fixed;
       right: 16px;
@@ -321,6 +385,10 @@
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
       }
+
+      [data-theme="dark"] .box.mode-blur {
+        background: #1c1c1e;
+      }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -346,6 +414,7 @@
 
   const MIN_LONG_EDGE = 160;
   const MIN_SHORT_EDGE = 96;
+  const MAX_IN_FLIGHT = 2;
   const SKIP_EXT = /\.(?:svg|ico|gif)(?:[?#]|$)/i;
 
   let settings = { ...DEFAULTS };
@@ -354,11 +423,23 @@
   let intersectionObserver = null;
   let mutationObserver = null;
   let activeAutoScans = 0;
+  let batchCheckTimer = null;
   const records = new Map();
   const scannedUrlByImg = new WeakMap();
+  const pageCache = new Map();
+  const pendingCacheLookup = new Map();
   const visibleImgs = new Set();
   let observedImgs = new WeakSet();
   const resizeObserver = new ResizeObserver(() => scheduleSync());
+
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+  function applyTheme() {
+    const dark = settings.theme === "dark" || (settings.theme === "auto" && darkQuery.matches);
+    overlaysRoot.dataset.theme = dark ? "dark" : "light";
+  }
+
+  darkQuery.addEventListener("change", applyTheme);
 
   function mountHost() {
     if (!host.isConnected && document.documentElement) {
@@ -428,6 +509,9 @@
 
   async function markNotAi(img, rec) {
     const url = rec.url || img.currentSrc || img.src;
+    if (url) {
+      pageCache.set(url, { verdict: "whitelisted", score: 0, source: "user" });
+    }
     removeRecord(img);
     if (url && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
       try {
@@ -635,6 +719,7 @@
         return;
       }
       const result = res.result;
+      pageCache.set(url, result);
       const img = findImageByUrl(url);
       if (img) {
         applyResult(img, url, result, true);
@@ -700,6 +785,61 @@
     return url;
   }
 
+  function applyCachedIfPresent(img) {
+    if (!isActiveOnPage()) return false;
+    const url = getScannableUrl(img);
+    if (!url) return false;
+    const cached = pageCache.get(url);
+    if (!cached) return false;
+
+    scannedUrlByImg.set(img, url);
+    if (cached.verdict === "likely_ai" || cached.verdict === "uncertain") {
+      applyResult(img, url, cached, false);
+    }
+    return true;
+  }
+
+  function queueCacheLookup(img, url) {
+    if (!pendingCacheLookup.has(url)) {
+      pendingCacheLookup.set(url, new Set());
+    }
+    pendingCacheLookup.get(url).add(img);
+    if (!batchCheckTimer) {
+      batchCheckTimer = setTimeout(flushCacheLookup, 25);
+    }
+  }
+
+  async function flushCacheLookup() {
+    batchCheckTimer = null;
+    if (pendingCacheLookup.size === 0) return;
+
+    const batch = new Map(pendingCacheLookup);
+    pendingCacheLookup.clear();
+    const urls = Array.from(batch.keys());
+
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "CHECK_CACHE_BATCH", urls });
+      if (res?.ok && res.hits) {
+        for (const [url, result] of Object.entries(res.hits)) {
+          pageCache.set(url, result);
+          const imgs = batch.get(url);
+          if (!imgs) continue;
+          for (const img of imgs) {
+            if (!img.isConnected) continue;
+            scannedUrlByImg.set(img, url);
+            if (isActiveOnPage() && (result.verdict === "likely_ai" || result.verdict === "uncertain")) {
+              applyResult(img, url, result, false);
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall through to normal scan queue if background check fails
+    }
+
+    pumpVisibleQueue();
+  }
+
   function pickNextVisibleImage() {
     let best = null;
     let bestDist = Infinity;
@@ -710,6 +850,7 @@
         visibleImgs.delete(img);
         continue;
       }
+      if (applyCachedIfPresent(img)) continue;
       const url = getScannableUrl(img);
       if (!url || scannedUrlByImg.get(img) === url) continue;
       const rect = img.getBoundingClientRect();
@@ -722,8 +863,7 @@
     return best;
   }
 
-  async function pumpVisibleQueue() {
-    if (!isActiveOnPage() || !settings.autoScan || activeAutoScans >= 1) return;
+  async function scanOneVisible() {
     const next = pickNextVisibleImage();
     if (!next) return;
 
@@ -733,9 +873,12 @@
 
     try {
       const res = await chrome.runtime.sendMessage({ type: "SCAN_IMAGE", url });
-      if (res?.ok && res.result && img.isConnected) {
-        if (pickSharpUrl(img) === url && (res.result.verdict === "likely_ai" || res.result.verdict === "uncertain")) {
-          applyResult(img, url, res.result, false);
+      if (res?.ok && res.result) {
+        pageCache.set(url, res.result);
+        if (img.isConnected && pickSharpUrl(img) === url) {
+          if (res.result.verdict === "likely_ai" || res.result.verdict === "uncertain") {
+            applyResult(img, url, res.result, false);
+          }
         }
       }
     } catch {
@@ -746,9 +889,27 @@
     }
   }
 
+  function pumpVisibleQueue() {
+    if (!isActiveOnPage() || !settings.autoScan) return;
+    while (activeAutoScans < MAX_IN_FLIGHT) {
+      const before = activeAutoScans;
+      scanOneVisible();
+      if (activeAutoScans === before) break;
+    }
+  }
+
   function observeImage(img) {
     if (!intersectionObserver || observedImgs.has(img)) return;
     observedImgs.add(img);
+    // Apply immediately on DOM insertion when a virtualized feed recycles an already-seen image
+    if (!applyCachedIfPresent(img)) {
+      img.addEventListener("load", () => {
+        if (!applyCachedIfPresent(img) && visibleImgs.has(img)) {
+          const url = getScannableUrl(img);
+          if (url && scannedUrlByImg.get(img) !== url) queueCacheLookup(img, url);
+        }
+      }, { once: true });
+    }
     intersectionObserver.observe(img);
   }
 
@@ -774,6 +935,9 @@
       mutationObserver.disconnect();
       mutationObserver = null;
     }
+    clearTimeout(batchCheckTimer);
+    batchCheckTimer = null;
+    pendingCacheLookup.clear();
     visibleImgs.clear();
     observedImgs = new WeakSet();
   }
@@ -782,6 +946,7 @@
     if (intersectionObserver) return;
     intersectionObserver = new IntersectionObserver(
       (entries) => {
+        let needsBatch = false;
         for (const entry of entries) {
           const img = entry.target;
           if (!entry.isIntersecting) {
@@ -789,13 +954,16 @@
             continue;
           }
           visibleImgs.add(img);
-          if (!img.complete || img.naturalWidth === 0) {
-            img.addEventListener("load", () => pumpVisibleQueue(), { once: true });
+          if (applyCachedIfPresent(img)) continue;
+          const url = getScannableUrl(img);
+          if (url && scannedUrlByImg.get(img) !== url) {
+            queueCacheLookup(img, url);
+            needsBatch = true;
           }
         }
-        pumpVisibleQueue();
+        if (!needsBatch) pumpVisibleQueue();
       },
-      { rootMargin: "80px 0px", threshold: 0.05 }
+      { rootMargin: "140px 0px", threshold: 0.05 }
     );
 
     scanTree(document.body || document.documentElement);
@@ -811,9 +979,11 @@
             removeRecord(img);
           }
           if (img.complete && img.currentSrc === img.src && img.naturalWidth > 0) {
-            pumpVisibleQueue();
+            if (!applyCachedIfPresent(img)) pumpVisibleQueue();
           } else {
-            img.addEventListener("load", () => pumpVisibleQueue(), { once: true });
+            img.addEventListener("load", () => {
+              if (!applyCachedIfPresent(img)) pumpVisibleQueue();
+            }, { once: true });
           }
           continue;
         }
@@ -864,6 +1034,7 @@
       }
       if (changed) {
         if (!Array.isArray(settings.pausedSites)) settings.pausedSites = [];
+        applyTheme();
         rerenderAll();
         syncScannerState();
       }
@@ -879,6 +1050,7 @@
         pausedSites: Array.isArray(saved.pausedSites) ? saved.pausedSites : []
       };
     }
+    applyTheme();
     syncScannerState();
   }
 
