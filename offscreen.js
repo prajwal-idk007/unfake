@@ -145,14 +145,28 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg.type === "ANALYZE_IMAGE") {
     (async () => {
+      const start = performance.now();
       try {
+        const buffer = await fetchImageBuffer(msg.url);
+        const meta = inspectImageMetadata(buffer);
+        if (meta) {
+          sendResponse({
+            verdict: "likely_ai",
+            score: 1,
+            source: "metadata",
+            detail: meta.label,
+            ms: Math.round(performance.now() - start)
+          });
+          return;
+        }
+
         await getSession();
-        await fetchImageBuffer(msg.url);
         sendResponse({
           verdict: "likely_real",
           score: 0,
           source: "none",
-          backend: activeBackend
+          backend: activeBackend,
+          ms: Math.round(performance.now() - start)
         });
       } catch (err) {
         sendResponse({ error: err.message });
