@@ -1,0 +1,18 @@
+# Downloaded ONNX Runtime Web binaries (fetched via scripts/fetch-ort.sh)
+libs/
+
+# Extension build / packaging artifacts
+*.zip
+*.crx
+*.pem
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local tooling (if ever used)
+node_modules/

@@ -1,0 +1,42 @@
+Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)
+
+Copyright (c) 2026 Prajwal
+
+This project is released under the Creative Commons Attribution-NonCommercial
+4.0 International License (CC BY-NC 4.0) to remain compatible with the
+non-commercial license of the underlying detection model weights.
+
+You are free to:
+- Share — copy and redistribute the material in any medium or format
+- Adapt — remix, transform, and build upon the material
+
+Under the following terms:
+- Attribution — You must give appropriate credit, provide a link to the
+  license, and indicate if changes were made.
+- NonCommercial — You may not use the material for commercial purposes.
+- No additional restrictions — You may not apply legal terms or technological
+  measures that legally restrict others from doing anything the license permits.
+
+Full license text: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+
+-------------------------------------------------------------------------------
+Upstream Attributions
+-------------------------------------------------------------------------------
+
+- Detection model weights: s-gehring/detectra-openfake (CC BY-NC 4.0)
+  https://huggingface.co/s-gehring/detectra-openfake
+
+- OpenFake dataset: Victor Livernoche, Akshatha Arodi, Andreea Musulan,
+  Zachary Yang, Adam Salvail, Gaetan Marceau Caron, Jean-Francois Godbout,
+  and Reihaneh Rabbany (arXiv:2509.09495, CC BY-NC 4.0).
+
+- Base models:
+  * Detectra v3 by TensorFold (MIT)
+  * Community Forensics ViT-S by Jeongsoo Park and Andrew Owens (MIT)
+
+- Improved using Qwen: part of the model's fine-tuning images come from
+  Qwen-Image 2.1 and Qwen-Image 2.1 Turbo under the Qwen Research License
+  (non-commercial).
+
+- Inference runtime: ONNX Runtime Web by Microsoft (MIT)
+  https://github.com/microsoft/onnxruntime
