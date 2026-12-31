@@ -15,10 +15,12 @@ ort.env.wasm.numThreads = self.crossOriginIsolated
 
 let sessionPromise = null;
 let activeBackend = null;
+let reportProgress = true;
 const cropCanvas = new OffscreenCanvas(INPUT_SIZE, INPUT_SIZE);
 const cropCtx = cropCanvas.getContext("2d", { willReadFrequently: true });
 
 function reportStatus(status, extra = {}) {
+  if (!reportProgress) return;
   self.postMessage({
     type: "MODEL_STATUS",
     status,
@@ -100,7 +102,8 @@ async function createSession(modelBytes) {
   }
 
   const session = await ort.InferenceSession.create(modelBytes, {
-    executionProviders: ["wasm"]
+    executionProviders: ["wasm"],
+    graphOptimizationLevel: "all"
   });
   activeBackend = "wasm";
   return session;
@@ -215,7 +218,15 @@ async function analyzeWithModel(buffer) {
 }
 
 self.onmessage = async (e) => {
-  const { id, type, url } = e.data || {};
+  const { id, type, url, threads, quiet } = e.data || {};
+  if (type === "CONFIG") {
+    if (typeof quiet === "boolean") reportProgress = !quiet;
+    if (typeof threads === "number" && self.crossOriginIsolated) {
+      ort.env.wasm.numThreads = threads;
+    }
+    return;
+  }
+
   if (type === "WARMUP_MODEL") {
     try {
       await getSession();
