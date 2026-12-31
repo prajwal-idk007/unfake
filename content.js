@@ -63,6 +63,7 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
+      max-width: 100%;
       padding: 5px 10px;
       border-radius: 999px;
       background: rgba(17, 17, 17, 0.88);
@@ -165,6 +166,36 @@
       backdrop-filter: none;
       box-shadow: none;
       padding: 6px;
+    }
+
+    .box.is-compact {
+      padding: 6px;
+    }
+
+    .box.is-compact .pill {
+      padding: 4px 8px;
+      font-size: 11px;
+      gap: 5px;
+    }
+
+    .box.is-compact .panel {
+      padding: 8px 10px;
+      gap: 5px;
+      border-radius: 11px;
+    }
+
+    .box.is-compact .panel-title {
+      font-size: 12px;
+    }
+
+    .box.is-compact .meter-track {
+      width: 40px;
+    }
+
+    .box.is-compact .btn {
+      padding: 4px 8px;
+      font-size: 11px;
+      border-radius: 7px;
     }
 
     .panel-title {
@@ -404,11 +435,13 @@
 
     const flagged = rec.result.verdict === "likely_ai";
     if (!rec.manual && (!isActiveOnPage() || !flagged)) {
+      rec.visible = false;
       rec.box.style.display = "none";
       return;
     }
 
     const mode = flagged && !rec.revealed ? settings.mode : "tag";
+    rec.visible = true;
     rec.box.style.display = "flex";
     rec.box.classList.add(`mode-${mode}`);
 
@@ -514,12 +547,18 @@
       removeRecord(img);
       return;
     }
+    if (!rec.visible) {
+      rec.box.style.display = "none";
+      return;
+    }
     const rect = img.getBoundingClientRect();
     if (rect.width < 20 || rect.height < 20) {
       rec.box.style.display = "none";
       return;
     }
 
+    rec.box.style.display = "flex";
+    rec.box.classList.toggle("is-compact", rect.width < 220 || rect.height < 155);
     rec.box.style.left = `${rect.left + window.scrollX}px`;
     rec.box.style.top = `${rect.top + window.scrollY}px`;
     rec.box.style.width = `${rect.width}px`;

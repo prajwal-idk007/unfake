@@ -2,7 +2,6 @@
   color-scheme: light;
   --bg: #ffffff;
   --surface: #f2f2f4;
-  --surface-hover: #e8e8ec;
   --ink: #111111;
   --muted: #5c5c63;
   --line: #e6e6e9;
@@ -99,10 +98,6 @@ h1 {
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background 140ms ease, color 140ms ease, transform 100ms ease;
-}
-
-.seg-btn:hover {
-  color: var(--ink);
 }
 
 .seg-btn:active {
@@ -213,6 +208,7 @@ h1 {
 }
 
 .site-name {
+  min-width: 0;
   font-size: 12px;
   color: var(--muted);
   overflow: hidden;
@@ -231,16 +227,28 @@ h1 {
   padding: 6px 11px;
   border-radius: var(--radius-sm);
   white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease, transform 100ms ease;
 }
 
-.site-btn:hover:not(:disabled) {
-  background: var(--surface);
-}
-
 .site-btn:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .seg-btn:hover {
+    color: var(--ink);
+  }
+
+  .site-btn:hover:not(:disabled) {
+    background: var(--surface);
+  }
+
+  .site-btn.is-paused:hover:not(:disabled) {
+    opacity: 0.88;
+    background: var(--ink);
+  }
 }
 
 .site-btn.is-paused {

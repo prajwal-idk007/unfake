@@ -94,18 +94,22 @@ function render() {
   controlsEl.classList.toggle("is-off", !state.enabled || isPaused);
 
   for (const btn of modeButtons) {
-    btn.setAttribute("aria-checked", String(btn.dataset.mode === state.mode));
+    const active = btn.dataset.mode === state.mode;
+    btn.setAttribute("aria-checked", String(active));
+    btn.tabIndex = active ? 0 : -1;
   }
   modeHint.textContent = MODE_HINTS[state.mode] || MODE_HINTS.tag;
   statusText.textContent = formatStatus(isPaused);
 
   if (currentHost) {
     siteNameEl.textContent = currentHost;
+    siteNameEl.title = currentHost;
     pauseSiteBtn.disabled = false;
     pauseSiteBtn.textContent = isPaused ? "Resume site" : "Pause site";
     pauseSiteBtn.classList.toggle("is-paused", isPaused);
   } else {
     siteNameEl.textContent = "Not available on this tab";
+    siteNameEl.title = "";
     pauseSiteBtn.disabled = true;
     pauseSiteBtn.textContent = "Pause site";
     pauseSiteBtn.classList.remove("is-paused");
@@ -136,11 +140,19 @@ autoScanToggle.addEventListener("change", () => {
   saveState({ autoScan: autoScanToggle.checked });
 });
 
-for (const btn of modeButtons) {
+modeButtons.forEach((btn, idx) => {
   btn.addEventListener("click", () => {
     saveState({ mode: btn.dataset.mode });
   });
-}
+  btn.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const step = e.key === "ArrowRight" ? 1 : -1;
+    const next = modeButtons[(idx + step + modeButtons.length) % modeButtons.length];
+    next.focus();
+    saveState({ mode: next.dataset.mode });
+  });
+});
 
 pauseSiteBtn.addEventListener("click", () => {
   if (!currentHost) return;

@@ -1,8 +1,8 @@
 const latin1 = new TextDecoder("latin1");
 
 const GENERATOR_RULES = [
-  { pattern: /trainedalgorithmicmedia|compositewithtrainedalgorithmicmedia/i, label: "C2PA AI metadata" },
-  { pattern: /digitalsourcetype\/algorithmicmedia/i, label: "IPTC AI metadata" },
+  { pattern: /trainedalgorithmicmedia|compositewithtrainedalgorithmicmedia/i, label: "C2PA" },
+  { pattern: /digitalsourcetype\/algorithmicmedia/i, label: "IPTC" },
   { pattern: /made with google ai|google generative ai/i, label: "Google AI" },
   { pattern: /comfyui/i, label: "ComfyUI" },
   { pattern: /"class_type"\s*:\s*"(?:KSampler|CheckpointLoaderSimple|CLIPTextEncode)"/, label: "ComfyUI" },
