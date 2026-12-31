@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Deslop",
+  "version": "0.1.0",
+  "description": "Tag, blur, or block likely AI-generated images locally on your device.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "contextMenus",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {},
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}
