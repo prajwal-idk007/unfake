@@ -1,0 +1,628 @@
+(() => {
+  const DEFAULTS = {
+    enabled: true,
+    mode: "tag",
+    showScore: true,
+    autoScan: true,
+    pausedSites: []
+  };
+
+  const SHADOW_CSS = `
+    :host {
+      all: initial;
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 0;
+      overflow: visible;
+      z-index: 2147483646;
+      pointer-events: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    .box {
+      position: absolute;
+      pointer-events: none;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .box.mode-tag {
+      align-items: flex-start;
+      justify-content: flex-end;
+      padding: 8px;
+    }
+
+    .box.mode-blur {
+      pointer-events: auto;
+      background: rgba(17, 17, 17, 0.2);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      padding: 12px;
+    }
+
+    .box.mode-block {
+      pointer-events: auto;
+      background: #f2f2f4;
+      border: 1px solid #e4e4e7;
+      padding: 14px;
+    }
+
+    .pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(17, 17, 17, 0.88);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+      cursor: pointer;
+      transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), opacity 160ms ease;
+    }
+
+    .pill:active {
+      transform: scale(0.97);
+    }
+
+    .pill-muted {
+      background: rgba(255, 255, 255, 0.94);
+      color: #111111;
+      border-color: rgba(17, 17, 17, 0.12);
+    }
+
+    .pill-muted .meter-track {
+      background: rgba(17, 17, 17, 0.16);
+    }
+
+    .pill-muted .meter-fill {
+      background: #111111;
+    }
+
+    .pill-muted:focus-visible {
+      outline-color: #111111;
+    }
+
+    .pill-action {
+      appearance: none;
+      border: 0;
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      font: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .pill-action:hover {
+      background: rgba(255, 255, 255, 0.26);
+    }
+
+    .meter {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .meter-track {
+      width: 30px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24);
+      overflow: hidden;
+    }
+
+    .meter-fill {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: #ffffff;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      max-width: 210px;
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(17, 17, 17, 0.88);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(14px);
+      text-align: center;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+    }
+
+    .mode-block .panel {
+      background: transparent;
+      color: #111111;
+      border: 0;
+      backdrop-filter: none;
+      box-shadow: none;
+      padding: 6px;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .panel-sub {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.78);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .mode-block .panel-sub {
+      color: #5c5c63;
+    }
+
+    .panel .meter {
+      width: 100%;
+      justify-content: center;
+    }
+
+    .panel .meter-track {
+      width: 72px;
+    }
+
+    .mode-block .meter-track {
+      background: #dcdce0;
+    }
+
+    .mode-block .meter-fill {
+      background: #111111;
+    }
+
+    .actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      cursor: pointer;
+      transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms ease;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary {
+      background: #ffffff;
+      color: #111111;
+    }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+    }
+
+    .mode-block .btn-primary {
+      background: #111111;
+      color: #ffffff;
+    }
+
+    .mode-block .btn-ghost {
+      background: #ffffff;
+      color: #111111;
+      border-color: #dcdce0;
+    }
+
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      pointer-events: auto;
+      padding: 9px 13px;
+      border-radius: 12px;
+      background: rgba(17, 17, 17, 0.92);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(12px);
+      font-size: 12px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 180ms ease, transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .btn:focus-visible,
+    .pill:focus-visible,
+    .pill-action:focus-visible {
+      outline: 2px solid #ffffff;
+      outline-offset: 2px;
+    }
+
+    .mode-block .btn:focus-visible {
+      outline-color: #111111;
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+      .box.mode-blur {
+        background: #f2f2f4;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pill, .btn, .toast {
+        transition: none !important;
+      }
+    }
+  `;
+
+  const host = document.createElement("deslop-layer");
+  const shadow = host.attachShadow({ mode: "open" });
+  const styleEl = document.createElement("style");
+  styleEl.textContent = SHADOW_CSS;
+  shadow.appendChild(styleEl);
+
+  const overlaysRoot = document.createElement("div");
+  shadow.appendChild(overlaysRoot);
+
+  const toastEl = document.createElement("div");
+  toastEl.className = "toast";
+  toastEl.setAttribute("role", "status");
+  shadow.appendChild(toastEl);
+
+  let settings = { ...DEFAULTS };
+  let toastTimer = null;
+  let syncScheduled = false;
+  const records = new Map();
+
+  function mountHost() {
+    if (!host.isConnected && document.documentElement) {
+      document.documentElement.appendChild(host);
+    }
+  }
+
+  function currentHost() {
+    return location.hostname.replace(/^www\./, "");
+  }
+
+  function isActiveOnPage() {
+    return settings.enabled && !settings.pausedSites.includes(currentHost());
+  }
+
+  function showToast(text, duration = 2600) {
+    mountHost();
+    toastEl.textContent = text;
+    toastEl.classList.add("is-visible");
+    clearTimeout(toastTimer);
+    if (duration > 0) {
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove("is-visible");
+      }, duration);
+    }
+  }
+
+  function labelForResult(result) {
+    if (result.source === "metadata") return "AI metadata";
+    if (result.verdict === "likely_ai") return "Likely AI";
+    if (result.verdict === "uncertain") return "Uncertain";
+    return "Likely real";
+  }
+
+  function makeMeter(score) {
+    const pct = Math.max(0, Math.min(100, Math.round(score * 100)));
+    const wrap = document.createElement("span");
+    wrap.className = "meter";
+
+    const track = document.createElement("span");
+    track.className = "meter-track";
+    const fill = document.createElement("span");
+    fill.className = "meter-fill";
+    fill.style.width = `${pct}%`;
+    track.appendChild(fill);
+
+    const text = document.createElement("span");
+    text.textContent = `${pct}%`;
+
+    wrap.appendChild(track);
+    wrap.appendChild(text);
+    return wrap;
+  }
+
+  function clearImageEffects(img) {
+    img.classList.remove("deslop-blur", "deslop-block");
+  }
+
+  function removeRecord(img) {
+    const rec = records.get(img);
+    if (!rec) return;
+    clearImageEffects(img);
+    rec.box.remove();
+    records.delete(img);
+  }
+
+  async function markNotAi(img, rec) {
+    const url = rec.url || img.currentSrc || img.src;
+    removeRecord(img);
+    if (url && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+      try {
+        await chrome.runtime.sendMessage({ type: "WHITELIST_URL", url });
+      } catch {
+        // Ignore if extension context reloaded
+      }
+    }
+  }
+
+  function renderRecord(img, rec) {
+    clearImageEffects(img);
+    rec.box.textContent = "";
+    rec.box.className = "box";
+
+    const flagged = rec.result.verdict === "likely_ai";
+    if (!rec.manual && (!isActiveOnPage() || !flagged)) {
+      rec.box.style.display = "none";
+      return;
+    }
+
+    const mode = flagged && !rec.revealed ? settings.mode : "tag";
+    rec.box.style.display = "flex";
+    rec.box.classList.add(`mode-${mode}`);
+
+    const label = labelForResult(rec.result);
+    const showMeter = settings.showScore && rec.result.source === "ml";
+
+    if (mode === "tag") {
+      const pill = document.createElement("div");
+      pill.className = flagged ? "pill" : "pill pill-muted";
+      pill.tabIndex = 0;
+
+      const text = document.createElement("span");
+      text.textContent = rec.result.detail ? `${label} · ${rec.result.detail}` : label;
+      pill.appendChild(text);
+
+      if (showMeter) {
+        pill.appendChild(makeMeter(rec.result.score));
+      }
+
+      if (flagged && rec.expanded) {
+        const notAiBtn = document.createElement("button");
+        notAiBtn.type = "button";
+        notAiBtn.className = "pill-action";
+        notAiBtn.textContent = "Not AI";
+        notAiBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          markNotAi(img, rec);
+        });
+        pill.appendChild(notAiBtn);
+      }
+
+      const togglePill = (e) => {
+        e.stopPropagation();
+        if (!flagged) {
+          removeRecord(img);
+          return;
+        }
+        rec.expanded = !rec.expanded;
+        renderRecord(img, rec);
+      };
+      pill.addEventListener("click", togglePill);
+      pill.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          togglePill(e);
+        }
+      });
+
+      rec.box.appendChild(pill);
+    } else {
+      if (mode === "block") img.classList.add("deslop-block");
+
+      const panel = document.createElement("div");
+      panel.className = "panel";
+
+      const title = document.createElement("div");
+      title.className = "panel-title";
+      title.textContent = label;
+      panel.appendChild(title);
+
+      if (rec.result.detail) {
+        const sub = document.createElement("div");
+        sub.className = "panel-sub";
+        sub.textContent = rec.result.detail;
+        panel.appendChild(sub);
+      } else if (showMeter) {
+        panel.appendChild(makeMeter(rec.result.score));
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+
+      const showBtn = document.createElement("button");
+      showBtn.type = "button";
+      showBtn.className = "btn btn-primary";
+      showBtn.textContent = "Show";
+      showBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        rec.revealed = true;
+        renderRecord(img, rec);
+      });
+
+      const notAiBtn = document.createElement("button");
+      notAiBtn.type = "button";
+      notAiBtn.className = "btn btn-ghost";
+      notAiBtn.textContent = "Not AI";
+      notAiBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        markNotAi(img, rec);
+      });
+
+      actions.appendChild(showBtn);
+      actions.appendChild(notAiBtn);
+      panel.appendChild(actions);
+      rec.box.appendChild(panel);
+    }
+
+    positionRecord(img, rec);
+  }
+
+  function positionRecord(img, rec) {
+    if (!img.isConnected) {
+      removeRecord(img);
+      return;
+    }
+    const rect = img.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20) {
+      rec.box.style.display = "none";
+      return;
+    }
+
+    rec.box.style.left = `${rect.left + window.scrollX}px`;
+    rec.box.style.top = `${rect.top + window.scrollY}px`;
+    rec.box.style.width = `${rect.width}px`;
+    rec.box.style.height = `${rect.height}px`;
+    rec.box.style.borderRadius = getComputedStyle(img).borderRadius;
+  }
+
+  function scheduleSync() {
+    if (syncScheduled || records.size === 0) return;
+    syncScheduled = true;
+    requestAnimationFrame(() => {
+      syncScheduled = false;
+      for (const [img, rec] of records) {
+        positionRecord(img, rec);
+      }
+    });
+  }
+
+  function applyResult(img, url, result, manual = false) {
+    mountHost();
+    let rec = records.get(img);
+    if (!rec) {
+      const box = document.createElement("div");
+      overlaysRoot.appendChild(box);
+      rec = { box, url, result, manual, revealed: false, expanded: false };
+      records.set(img, rec);
+    } else {
+      rec.url = url;
+      rec.result = result;
+      rec.manual = rec.manual || manual;
+    }
+    renderRecord(img, rec);
+  }
+
+  function rerenderAll() {
+    for (const [img, rec] of records) {
+      renderRecord(img, rec);
+    }
+  }
+
+  function findImageByUrl(url) {
+    const imgs = document.querySelectorAll("img");
+    for (const img of imgs) {
+      if (img.currentSrc === url || img.src === url) {
+        return img;
+      }
+    }
+    return null;
+  }
+
+  async function runManualCheck(url) {
+    showToast("Checking image...", 0);
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "SCAN_IMAGE",
+        url,
+        force: true
+      });
+      if (!res?.ok || !res.result) {
+        showToast("Could not analyze this image");
+        return;
+      }
+      const result = res.result;
+      const img = findImageByUrl(url);
+      if (img) {
+        applyResult(img, url, result, true);
+      }
+      const label = labelForResult(result);
+      const pct = result.source === "ml" ? ` (${Math.round(result.score * 100)}%)` : "";
+      showToast(`${label}${pct}`);
+    } catch {
+      showToast("Check failed");
+    }
+  }
+
+  window.addEventListener("resize", scheduleSync, { passive: true });
+  window.addEventListener("scroll", scheduleSync, { passive: true, capture: true });
+
+  if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (msg?.type === "MANUAL_CHECK" && msg.url) {
+        runManualCheck(msg.url);
+      }
+    });
+  }
+
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      let changed = false;
+      for (const key of Object.keys(DEFAULTS)) {
+        if (changes[key]) {
+          settings[key] = changes[key].newValue;
+          changed = true;
+        }
+      }
+      if (changed) rerenderAll();
+    });
+  }
+
+  async function init() {
+    if (typeof chrome !== "undefined" && chrome.storage?.local) {
+      const saved = await chrome.storage.local.get(DEFAULTS);
+      settings = {
+        ...DEFAULTS,
+        ...saved,
+        pausedSites: Array.isArray(saved.pausedSites) ? saved.pausedSites : []
+      };
+    }
+  }
+
+  init();
+})();
