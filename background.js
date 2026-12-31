@@ -126,7 +126,22 @@ function drainQueue() {
   }
 }
 
+async function sendToOffscreen(payload) {
+  await ensureOffscreen();
+  try {
+    return await chrome.runtime.sendMessage({ target: "offscreen", ...payload });
+  } catch {
+    // Offscreen page may have been closed right before sendMessage
+    await ensureOffscreen();
+    return await chrome.runtime.sendMessage({ target: "offscreen", ...payload });
+  }
+}
+
 async function scanImage(url, force = false) {
+  if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+    throw new Error("Unsupported image URL");
+  }
+
   if (!force && (await isWhitelisted(url))) {
     return { verdict: "whitelisted", score: 0, source: "user" };
   }
@@ -143,12 +158,7 @@ async function scanImage(url, force = false) {
   const promise = (async () => {
     try {
       return await enqueueJob(async () => {
-        await ensureOffscreen();
-        const res = await chrome.runtime.sendMessage({
-          target: "offscreen",
-          type: "ANALYZE_IMAGE",
-          url
-        });
+        const res = await sendToOffscreen({ type: "ANALYZE_IMAGE", url });
         if (!res || res.error) {
           throw new Error(res?.error || "Offscreen analysis failed");
         }
@@ -217,11 +227,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "WARMUP_MODEL") {
     (async () => {
       try {
-        await ensureOffscreen();
-        const res = await chrome.runtime.sendMessage({
-          target: "offscreen",
-          type: "WARMUP_MODEL"
-        });
+        const res = await sendToOffscreen({ type: "WARMUP_MODEL" });
         sendResponse({ ok: !res?.error, ...res });
       } catch (err) {
         sendResponse({ ok: false, error: err.message });

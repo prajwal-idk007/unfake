@@ -350,6 +350,7 @@
   const records = new Map();
   const scannedUrlByImg = new WeakMap();
   let observedImgs = new WeakSet();
+  const resizeObserver = new ResizeObserver(() => scheduleSync());
 
   function mountHost() {
     if (!host.isConnected && document.documentElement) {
@@ -411,6 +412,7 @@
   function removeRecord(img) {
     const rec = records.get(img);
     if (!rec) return;
+    resizeObserver.unobserve(img);
     clearImageEffects(img);
     rec.box.remove();
     records.delete(img);
@@ -434,7 +436,7 @@
     rec.box.className = "box";
 
     const flagged = rec.result.verdict === "likely_ai";
-    if (!rec.manual && (!isActiveOnPage() || !flagged)) {
+    if (!isActiveOnPage() || (!rec.manual && !flagged)) {
       rec.visible = false;
       rec.box.style.display = "none";
       return;
@@ -583,8 +585,9 @@
     if (!rec) {
       const box = document.createElement("div");
       overlaysRoot.appendChild(box);
-      rec = { box, url, result, manual, revealed: false, expanded: false };
+      rec = { box, url, result, manual, revealed: false, expanded: false, visible: false };
       records.set(img, rec);
+      resizeObserver.observe(img);
     } else {
       rec.url = url;
       rec.result = result;
@@ -722,6 +725,20 @@
     mutationObserver = new MutationObserver((mutations) => {
       let removed = false;
       for (const m of mutations) {
+        if (m.type === "attributes" && m.target?.tagName === "IMG") {
+          const img = m.target;
+          const rec = records.get(img);
+          // currentSrc lags behind src until the new image finishes loading
+          if (rec && (m.attributeName === "srcset" || rec.url !== img.src)) {
+            removeRecord(img);
+          }
+          if (img.complete && img.currentSrc === img.src && img.naturalWidth > 0) {
+            scanElement(img);
+          } else {
+            img.addEventListener("load", () => scanElement(img), { once: true });
+          }
+          continue;
+        }
         for (const node of m.addedNodes) {
           if (node.nodeType === 1) scanTree(node);
         }
@@ -732,7 +749,9 @@
 
     mutationObserver.observe(document.body || document.documentElement, {
       childList: true,
-      subtree: true
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src", "srcset"]
     });
   }
 
@@ -766,6 +785,7 @@
         }
       }
       if (changed) {
+        if (!Array.isArray(settings.pausedSites)) settings.pausedSites = [];
         rerenderAll();
         syncScannerState();
       }
