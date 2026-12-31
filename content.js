@@ -308,10 +308,17 @@
   toastEl.setAttribute("role", "status");
   shadow.appendChild(toastEl);
 
+  const MIN_IMAGE_SIZE = 160;
+  const SKIP_EXT = /\.(?:svg|ico|gif)(?:[?#]|$)/i;
+
   let settings = { ...DEFAULTS };
   let toastTimer = null;
   let syncScheduled = false;
+  let intersectionObserver = null;
+  let mutationObserver = null;
   const records = new Map();
+  const scannedUrlByImg = new WeakMap();
+  let observedImgs = new WeakSet();
 
   function mountHost() {
     if (!host.isConnected && document.documentElement) {
@@ -588,6 +595,116 @@
     }
   }
 
+  function getScannableUrl(img) {
+    if (!img.complete || img.naturalWidth < MIN_IMAGE_SIZE || img.naturalHeight < MIN_IMAGE_SIZE) {
+      return null;
+    }
+    const url = img.currentSrc || img.src;
+    if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+      return null;
+    }
+    if (SKIP_EXT.test(url)) return null;
+
+    const rect = img.getBoundingClientRect();
+    if (rect.width < MIN_IMAGE_SIZE || rect.height < MIN_IMAGE_SIZE) {
+      return null;
+    }
+    return url;
+  }
+
+  async function scanElement(img) {
+    if (!isActiveOnPage() || !settings.autoScan) return;
+    const url = getScannableUrl(img);
+    if (!url || scannedUrlByImg.get(img) === url) return;
+
+    scannedUrlByImg.set(img, url);
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "SCAN_IMAGE", url });
+      if (!res?.ok || !res.result || !img.isConnected) return;
+      if ((img.currentSrc || img.src) !== url) return;
+      if (res.result.verdict === "likely_ai") {
+        applyResult(img, url, res.result, false);
+      }
+    } catch {
+      // Ignore network or context-invalidated errors during background scroll
+    }
+  }
+
+  function observeImage(img) {
+    if (!intersectionObserver || observedImgs.has(img)) return;
+    observedImgs.add(img);
+    intersectionObserver.observe(img);
+  }
+
+  function scanTree(root) {
+    if (!root) return;
+    if (root.nodeType === 1 && root.tagName === "IMG") {
+      observeImage(root);
+      return;
+    }
+    if (typeof root.querySelectorAll === "function") {
+      for (const img of root.querySelectorAll("img")) {
+        observeImage(img);
+      }
+    }
+  }
+
+  function stopAutoScan() {
+    if (intersectionObserver) {
+      intersectionObserver.disconnect();
+      intersectionObserver = null;
+    }
+    if (mutationObserver) {
+      mutationObserver.disconnect();
+      mutationObserver = null;
+    }
+    observedImgs = new WeakSet();
+  }
+
+  function startAutoScan() {
+    if (intersectionObserver) return;
+    intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const img = entry.target;
+          if (img.complete && img.naturalWidth > 0) {
+            scanElement(img);
+          } else {
+            img.addEventListener("load", () => scanElement(img), { once: true });
+          }
+        }
+      },
+      { rootMargin: "120px 0px", threshold: 0.05 }
+    );
+
+    scanTree(document.body || document.documentElement);
+
+    mutationObserver = new MutationObserver((mutations) => {
+      let removed = false;
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (node.nodeType === 1) scanTree(node);
+        }
+        if (m.removedNodes.length > 0) removed = true;
+      }
+      if (removed) scheduleSync();
+    });
+
+    mutationObserver.observe(document.body || document.documentElement, {
+      childList: true,
+      subtree: true
+    });
+  }
+
+  function syncScannerState() {
+    if (isActiveOnPage() && settings.autoScan) {
+      startAutoScan();
+    } else {
+      stopAutoScan();
+    }
+  }
+
   window.addEventListener("resize", scheduleSync, { passive: true });
   window.addEventListener("scroll", scheduleSync, { passive: true, capture: true });
 
@@ -609,7 +726,10 @@
           changed = true;
         }
       }
-      if (changed) rerenderAll();
+      if (changed) {
+        rerenderAll();
+        syncScannerState();
+      }
     });
   }
 
@@ -622,6 +742,7 @@
         pausedSites: Array.isArray(saved.pausedSites) ? saved.pausedSites : []
       };
     }
+    syncScannerState();
   }
 
   init();
