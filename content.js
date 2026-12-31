@@ -97,6 +97,11 @@
       background: #111111;
     }
 
+    .pill-muted .pill-action {
+      background: rgba(17, 17, 17, 0.1);
+      color: #111111;
+    }
+
     .pill-muted:focus-visible {
       outline-color: #111111;
     }
@@ -339,7 +344,8 @@
   toastEl.setAttribute("role", "status");
   shadow.appendChild(toastEl);
 
-  const MIN_IMAGE_SIZE = 160;
+  const MIN_LONG_EDGE = 160;
+  const MIN_SHORT_EDGE = 96;
   const SKIP_EXT = /\.(?:svg|ico|gif)(?:[?#]|$)/i;
 
   let settings = { ...DEFAULTS };
@@ -347,8 +353,10 @@
   let syncScheduled = false;
   let intersectionObserver = null;
   let mutationObserver = null;
+  let activeAutoScans = 0;
   const records = new Map();
   const scannedUrlByImg = new WeakMap();
+  const visibleImgs = new Set();
   let observedImgs = new WeakSet();
   const resizeObserver = new ResizeObserver(() => scheduleSync());
 
@@ -381,7 +389,7 @@
   function labelForResult(result) {
     if (result.source === "metadata") return "AI metadata";
     if (result.verdict === "likely_ai") return "Likely AI";
-    if (result.verdict === "uncertain") return "Uncertain";
+    if (result.verdict === "uncertain") return "Possible AI";
     return "Likely real";
   }
 
@@ -436,7 +444,8 @@
     rec.box.className = "box";
 
     const flagged = rec.result.verdict === "likely_ai";
-    if (!isActiveOnPage() || (!rec.manual && !flagged)) {
+    const possible = rec.result.verdict === "uncertain";
+    if (!isActiveOnPage() || (!rec.manual && !flagged && !possible)) {
       rec.visible = false;
       rec.box.style.display = "none";
       return;
@@ -463,7 +472,7 @@
         pill.appendChild(makeMeter(rec.result.score));
       }
 
-      if (flagged && rec.expanded) {
+      if ((flagged || possible) && rec.expanded) {
         const notAiBtn = document.createElement("button");
         notAiBtn.type = "button";
         notAiBtn.className = "pill-action";
@@ -477,7 +486,7 @@
 
       const togglePill = (e) => {
         e.stopPropagation();
-        if (!flagged) {
+        if (!flagged && !possible) {
           removeRecord(img);
           return;
         }
@@ -585,11 +594,12 @@
     if (!rec) {
       const box = document.createElement("div");
       overlaysRoot.appendChild(box);
-      rec = { box, url, result, manual, revealed: false, expanded: false, visible: false };
+      rec = { box, url, srcAttr: img.src, result, manual, revealed: false, expanded: false, visible: false };
       records.set(img, rec);
       resizeObserver.observe(img);
     } else {
       rec.url = url;
+      rec.srcAttr = img.src;
       rec.result = result;
       rec.manual = rec.manual || manual;
     }
@@ -637,38 +647,102 @@
     }
   }
 
-  function getScannableUrl(img) {
-    if (!img.complete || img.naturalWidth < MIN_IMAGE_SIZE || img.naturalHeight < MIN_IMAGE_SIZE) {
-      return null;
+  function pickSharpUrl(img) {
+    const base = img.currentSrc || img.src;
+    if (!img.srcset || img.naturalWidth >= 400) return base;
+
+    let bestUrl = base;
+    let bestScore = 0;
+    for (const part of img.srcset.split(",")) {
+      const tokens = part.trim().split(/\s+/);
+      const rawUrl = tokens[0];
+      if (!rawUrl) continue;
+      let resolved;
+      try {
+        resolved = new URL(rawUrl, location.href).href;
+      } catch {
+        continue;
+      }
+      const desc = tokens[1] || "1x";
+      let rank = 0;
+      if (desc.endsWith("w")) {
+        const w = parseInt(desc, 10);
+        if (w >= 400 && w <= 900) rank = w;
+      } else if (desc.endsWith("x")) {
+        const x = parseFloat(desc);
+        if (x >= 2 && x <= 3) rank = x * 250;
+      }
+      if (rank > bestScore) {
+        bestScore = rank;
+        bestUrl = resolved;
+      }
     }
-    const url = img.currentSrc || img.src;
+    return bestUrl;
+  }
+
+  function getScannableUrl(img) {
+    if (!img.complete) return null;
+    const natMax = Math.max(img.naturalWidth, img.naturalHeight);
+    const natMin = Math.min(img.naturalWidth, img.naturalHeight);
+    if (natMax < MIN_LONG_EDGE || natMin < MIN_SHORT_EDGE) return null;
+
+    const url = pickSharpUrl(img);
     if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
       return null;
     }
     if (SKIP_EXT.test(url)) return null;
 
     const rect = img.getBoundingClientRect();
-    if (rect.width < MIN_IMAGE_SIZE || rect.height < MIN_IMAGE_SIZE) {
-      return null;
-    }
+    const boxMax = Math.max(rect.width, rect.height);
+    const boxMin = Math.min(rect.width, rect.height);
+    if (boxMax < MIN_LONG_EDGE || boxMin < MIN_SHORT_EDGE) return null;
+
     return url;
   }
 
-  async function scanElement(img) {
-    if (!isActiveOnPage() || !settings.autoScan) return;
-    const url = getScannableUrl(img);
-    if (!url || scannedUrlByImg.get(img) === url) return;
+  function pickNextVisibleImage() {
+    let best = null;
+    let bestDist = Infinity;
+    const midY = window.innerHeight / 2;
 
+    for (const img of visibleImgs) {
+      if (!img.isConnected) {
+        visibleImgs.delete(img);
+        continue;
+      }
+      const url = getScannableUrl(img);
+      if (!url || scannedUrlByImg.get(img) === url) continue;
+      const rect = img.getBoundingClientRect();
+      const dist = Math.abs(rect.top + rect.height / 2 - midY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = { img, url };
+      }
+    }
+    return best;
+  }
+
+  async function pumpVisibleQueue() {
+    if (!isActiveOnPage() || !settings.autoScan || activeAutoScans >= 1) return;
+    const next = pickNextVisibleImage();
+    if (!next) return;
+
+    const { img, url } = next;
     scannedUrlByImg.set(img, url);
+    activeAutoScans += 1;
+
     try {
       const res = await chrome.runtime.sendMessage({ type: "SCAN_IMAGE", url });
-      if (!res?.ok || !res.result || !img.isConnected) return;
-      if ((img.currentSrc || img.src) !== url) return;
-      if (res.result.verdict === "likely_ai") {
-        applyResult(img, url, res.result, false);
+      if (res?.ok && res.result && img.isConnected) {
+        if (pickSharpUrl(img) === url && (res.result.verdict === "likely_ai" || res.result.verdict === "uncertain")) {
+          applyResult(img, url, res.result, false);
+        }
       }
     } catch {
       // Ignore network or context-invalidated errors during background scroll
+    } finally {
+      activeAutoScans -= 1;
+      pumpVisibleQueue();
     }
   }
 
@@ -700,6 +774,7 @@
       mutationObserver.disconnect();
       mutationObserver = null;
     }
+    visibleImgs.clear();
     observedImgs = new WeakSet();
   }
 
@@ -708,16 +783,19 @@
     intersectionObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
           const img = entry.target;
-          if (img.complete && img.naturalWidth > 0) {
-            scanElement(img);
-          } else {
-            img.addEventListener("load", () => scanElement(img), { once: true });
+          if (!entry.isIntersecting) {
+            visibleImgs.delete(img);
+            continue;
+          }
+          visibleImgs.add(img);
+          if (!img.complete || img.naturalWidth === 0) {
+            img.addEventListener("load", () => pumpVisibleQueue(), { once: true });
           }
         }
+        pumpVisibleQueue();
       },
-      { rootMargin: "120px 0px", threshold: 0.05 }
+      { rootMargin: "80px 0px", threshold: 0.05 }
     );
 
     scanTree(document.body || document.documentElement);
@@ -729,13 +807,13 @@
           const img = m.target;
           const rec = records.get(img);
           // currentSrc lags behind src until the new image finishes loading
-          if (rec && (m.attributeName === "srcset" || rec.url !== img.src)) {
+          if (rec && (m.attributeName === "srcset" || rec.srcAttr !== img.src)) {
             removeRecord(img);
           }
           if (img.complete && img.currentSrc === img.src && img.naturalWidth > 0) {
-            scanElement(img);
+            pumpVisibleQueue();
           } else {
-            img.addEventListener("load", () => scanElement(img), { once: true });
+            img.addEventListener("load", () => pumpVisibleQueue(), { once: true });
           }
           continue;
         }

@@ -8,9 +8,9 @@ const DEFAULTS = {
 };
 
 const MENU_ID = "deslop-check-image";
-const CACHE_KEY = "urlCache";
+const CACHE_KEY = "urlCacheV2";
 const MODEL_KEY = "modelStatus";
-const MAX_CACHE_ENTRIES = 400;
+const MAX_CACHE_ENTRIES = 500;
 
 let creatingOffscreen = null;
 const pendingByUrl = new Map();
