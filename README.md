@@ -1,25 +1,36 @@
-# Deslop
+# deslop
 
-A minimal, 100% local Chrome extension (Manifest V3) that spots likely AI-generated images on webpages and lets you **tag**, **blur**, or **block** them — entirely on your own device.
+Chrome extension that flags likely AI-generated images locally in your browser. Everything runs on your machine using ONNX Runtime Web (WebGPU if available, otherwise WASM) and plain HTML/CSS/JS with no build step.
 
-No servers, no accounts, no build step. Plain HTML, CSS, and vanilla JavaScript.
+## Setup
 
-## How It Works
+1. Clone this repo and download the ONNX Runtime Web files into `libs/`:
 
-1. **Instant metadata check** — scans image headers for C2PA (`TrainedAlgorithmicMedia`) and common generator tags (`ComfyUI`, `Midjourney`, `DALL-E`, `Stable Diffusion`, `Gemini`) in under a millisecond.
-2. **On-device ML fallback** — runs [`s-gehring/detectra-openfake`](https://huggingface.co/s-gehring/detectra-openfake) locally via **ONNX Runtime Web** (WebGPU first, WASM SIMD fallback) with Platt calibration and multi-crop confirmation.
-3. **Quiet controls** — flick it on from the toolbar, switch between **Tag**, **Blur**, or **Block**, toggle the confidence meter, or pause per site.
+```bash
+git clone https://github.com/prajwal-idk007/deslop.git
+cd deslop
+./scripts/fetch-ort.sh
+```
 
-> **Note:** Model scores are probabilistic hints ("Likely AI"), not proof. Always treat visual detection scores as a signal rather than certainty.
+2. Open `chrome://extensions` in Chrome.
+3. Turn on **Developer mode** in the top right.
+4. Click **Load unpacked** and select this folder.
 
-## Status
+On first run, the extension downloads `model.onnx` (~39 MB) from Hugging Face and caches it locally in Chrome.
 
-Work in progress — building incrementally in plain JS.
+## What it does
 
-## License & Credits
+- Checks image metadata first for C2PA (`trainedAlgorithmicMedia`) and common generator tags (ComfyUI, Midjourney, DALL-E, Stable Diffusion, Firefly, Google AI).
+- Falls back to running `s-gehring/detectra-openfake` locally on visible images larger than 160x160px.
+- Lets you switch between Tag, Blur, and Block modes from the popup, toggle the confidence meter, pause specific sites, or right-click any image to check it manually.
+- Clicking **Not AI** on a flagged image clears the overlay and whitelists that URL locally.
 
-Non-commercial only — licensed under **CC BY-NC 4.0** (see [LICENSE](LICENSE)).
+Keep in mind that pixel-based detection is only a guess, not proof. Treat scores as a rough signal.
 
-- Model weights: [`s-gehring/detectra-openfake`](https://huggingface.co/s-gehring/detectra-openfake) (CC BY-NC 4.0)
-- Datasets & base models: OpenFake (Complex Data Lab, arXiv:2509.09495), Detectra v3 (TensorFold, MIT), Community Forensics (Jeongsoo Park & Andrew Owens, MIT). *Improved using Qwen.*
-- Runtime: ONNX Runtime Web (Microsoft, MIT)
+## License and credits
+
+Released under CC BY-NC 4.0 (non-commercial use only) to match the model weights. See [LICENSE](LICENSE).
+
+- Model weights: [s-gehring/detectra-openfake](https://huggingface.co/s-gehring/detectra-openfake) (CC BY-NC 4.0)
+- Datasets and base models: OpenFake by Complex Data Lab (`arXiv:2509.09495`), Detectra v3 by TensorFold (MIT), Community Forensics by Jeongsoo Park and Andrew Owens (MIT). Improved using Qwen.
+- Runtime: [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) by Microsoft (MIT)
