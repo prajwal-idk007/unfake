@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Deslop</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup">
+    <header class="top">
+      <div class="brand">
+        <img class="brand-icon" src="icons/icon-48.png" width="24" height="24" alt="">
+        <div>
+          <h1>Deslop</h1>
+          <p id="statusText" class="status">Active</p>
+        </div>
+      </div>
+      <label class="switch" aria-label="Enable Deslop">
+        <input id="enabledToggle" type="checkbox" role="switch" checked>
+        <span class="track"></span>
+      </label>
+    </header>
+
+    <section id="controls" class="controls">
+      <div class="block">
+        <span class="label">When AI is detected</span>
+        <div class="segmented" role="radiogroup" aria-label="Action mode">
+          <button type="button" class="seg-btn" data-mode="tag" role="radio" aria-checked="true">Tag</button>
+          <button type="button" class="seg-btn" data-mode="blur" role="radio" aria-checked="false">Blur</button>
+          <button type="button" class="seg-btn" data-mode="block" role="radio" aria-checked="false">Block</button>
+        </div>
+        <p id="modeHint" class="hint">Adds a subtle corner tag to flagged images.</p>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="rows">
+        <label class="row" for="scoreToggle">
+          <span class="row-copy">
+            <span class="row-title">Confidence meter</span>
+            <span class="row-sub">Show score on flagged images</span>
+          </span>
+          <span class="switch">
+            <input id="scoreToggle" type="checkbox" role="switch" checked>
+            <span class="track"></span>
+          </span>
+        </label>
+
+        <label class="row" for="autoScanToggle">
+          <span class="row-copy">
+            <span class="row-title">Auto-scan</span>
+            <span class="row-sub">Check images while you scroll</span>
+          </span>
+          <span class="switch">
+            <input id="autoScanToggle" type="checkbox" role="switch" checked>
+            <span class="track"></span>
+          </span>
+        </label>
+      </div>
+    </section>
+
+    <div class="divider"></div>
+
+    <footer class="footer">
+      <span id="siteName" class="site-name">Current page</span>
+      <button id="pauseSiteBtn" type="button" class="site-btn">Pause site</button>
+    </footer>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>
