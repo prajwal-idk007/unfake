@@ -8,15 +8,20 @@ const DEFAULTS = {
 };
 
 const MENU_ID = "deslop-check-image";
-const CACHE_KEY = "urlCacheV2";
+const CACHE_KEY = "urlCacheV3";
 const MODEL_KEY = "modelStatus";
-const MAX_CACHE_ENTRIES = 500;
+const MAX_CACHE_ENTRIES = 3000;
 
 let creatingOffscreen = null;
 const pendingByUrl = new Map();
 const scanQueue = [];
 let activeJobs = 0;
-let concurrency = 1;
+let concurrency = 2;
+
+let cacheMap = null;
+let whitelistSet = null;
+let flushTimer = null;
+let dirtyCount = 0;
 
 chrome.runtime.onInstalled.addListener(async () => {
   const saved = await chrome.storage.local.get(null);
@@ -70,35 +75,67 @@ async function ensureOffscreen() {
   await creatingOffscreen;
 }
 
+async function ensureStoresLoaded() {
+  if (cacheMap && whitelistSet) return;
+  const data = await chrome.storage.local.get([CACHE_KEY, "whitelist"]);
+  const rawCache = data[CACHE_KEY] || {};
+  cacheMap = new Map(Object.entries(rawCache));
+  whitelistSet = new Set(Array.isArray(data.whitelist) ? data.whitelist : []);
+}
+
+async function flushCache() {
+  flushTimer = null;
+  dirtyCount = 0;
+  if (!cacheMap) return;
+  await chrome.storage.local.set({ [CACHE_KEY]: Object.fromEntries(cacheMap) });
+}
+
+function scheduleFlush() {
+  dirtyCount += 1;
+  if (dirtyCount >= 15) {
+    clearTimeout(flushTimer);
+    flushCache();
+    return;
+  }
+  if (!flushTimer) {
+    flushTimer = setTimeout(() => flushCache(), 1200);
+  }
+}
+
 async function getCachedResult(url) {
-  const data = await chrome.storage.session.get(CACHE_KEY);
-  const cache = data[CACHE_KEY] || {};
-  return cache[url] || null;
+  await ensureStoresLoaded();
+  if (whitelistSet.has(url)) {
+    return { verdict: "whitelisted", score: 0, source: "user" };
+  }
+  return cacheMap.get(url) || null;
 }
 
 async function setCachedResult(url, result) {
-  const data = await chrome.storage.session.get(CACHE_KEY);
-  const cache = data[CACHE_KEY] || {};
-  cache[url] = result;
+  await ensureStoresLoaded();
+  const entry = {
+    verdict: result.verdict,
+    score: result.score,
+    source: result.source
+  };
+  if (result.detail) entry.detail = result.detail;
 
-  const keys = Object.keys(cache);
-  if (keys.length > MAX_CACHE_ENTRIES) {
-    delete cache[keys[0]];
+  cacheMap.delete(url);
+  cacheMap.set(url, entry);
+  while (cacheMap.size > MAX_CACHE_ENTRIES) {
+    const oldest = cacheMap.keys().next().value;
+    cacheMap.delete(oldest);
   }
-  await chrome.storage.session.set({ [CACHE_KEY]: cache });
-}
-
-async function isWhitelisted(url) {
-  const { whitelist = [] } = await chrome.storage.local.get("whitelist");
-  return whitelist.includes(url);
+  scheduleFlush();
 }
 
 async function addWhitelist(url) {
-  const { whitelist = [] } = await chrome.storage.local.get("whitelist");
-  if (!whitelist.includes(url)) {
-    whitelist.push(url);
-    await chrome.storage.local.set({ whitelist });
-  }
+  await ensureStoresLoaded();
+  whitelistSet.add(url);
+  cacheMap.delete(url);
+  await chrome.storage.local.set({
+    whitelist: Array.from(whitelistSet),
+    [CACHE_KEY]: Object.fromEntries(cacheMap)
+  });
 }
 
 function enqueueJob(task) {
@@ -142,10 +179,6 @@ async function scanImage(url, force = false) {
     throw new Error("Unsupported image URL");
   }
 
-  if (!force && (await isWhitelisted(url))) {
-    return { verdict: "whitelisted", score: 0, source: "user" };
-  }
-
   if (!force) {
     const cached = await getCachedResult(url);
     if (cached) return cached;
@@ -162,7 +195,6 @@ async function scanImage(url, force = false) {
         if (!res || res.error) {
           throw new Error(res?.error || "Offscreen analysis failed");
         }
-        if (res.backend === "webgpu") concurrency = 2;
         await setCachedResult(url, res);
         return res;
       });
@@ -177,6 +209,24 @@ async function scanImage(url, force = false) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || (msg.target && msg.target !== "background")) return;
+
+  if (msg.type === "CHECK_CACHE_BATCH") {
+    (async () => {
+      await ensureStoresLoaded();
+      const hits = {};
+      if (Array.isArray(msg.urls)) {
+        for (const url of msg.urls) {
+          if (whitelistSet.has(url)) {
+            hits[url] = { verdict: "whitelisted", score: 0, source: "user" };
+          } else if (cacheMap.has(url)) {
+            hits[url] = cacheMap.get(url);
+          }
+        }
+      }
+      sendResponse({ ok: true, hits });
+    })();
+    return true;
+  }
 
   if (msg.type === "SCAN_IMAGE") {
     (async () => {
@@ -200,7 +250,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg.type === "MODEL_STATUS") {
     (async () => {
-      if (msg.backend === "webgpu") concurrency = 2;
+      if (msg.backend === "webgpu" || msg.workers >= 2) {
+        concurrency = Math.max(2, msg.workers || 2);
+      } else if (msg.workers === 1) {
+        concurrency = 1;
+      }
       await chrome.storage.session.set({
         [MODEL_KEY]: {
           status: msg.status,
