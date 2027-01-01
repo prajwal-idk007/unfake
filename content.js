@@ -2,6 +2,7 @@
   const DEFAULTS = {
     enabled: true,
     mode: "tag",
+    threshold: 85,
     theme: "auto",
     showScore: true,
     autoScan: true,
@@ -467,10 +468,17 @@
     }
   }
 
+  function meetsThreshold(result) {
+    if (!result || result.verdict === "whitelisted") return false;
+    if (result.source === "metadata") return true;
+    const cutoff = Math.min(99, Math.max(50, Number(settings.threshold) || 85)) / 100;
+    return typeof result.score === "number" && result.score >= cutoff;
+  }
+
   function labelForResult(result) {
     if (result.source === "metadata") return "AI metadata";
-    if (result.verdict === "likely_ai") return "Likely AI";
-    if (result.verdict === "uncertain") return "Possible AI";
+    if (meetsThreshold(result)) return "Likely AI";
+    if (typeof result.score === "number" && result.score >= 0.72) return "Possible AI";
     return "Likely real";
   }
 
@@ -527,9 +535,8 @@
     rec.box.textContent = "";
     rec.box.className = "box";
 
-    const flagged = rec.result.verdict === "likely_ai";
-    const possible = rec.result.verdict === "uncertain";
-    if (!isActiveOnPage() || (!rec.manual && !flagged && !possible)) {
+    const flagged = meetsThreshold(rec.result);
+    if (!isActiveOnPage() || (!rec.manual && !flagged)) {
       rec.visible = false;
       rec.box.style.display = "none";
       return;
@@ -556,7 +563,7 @@
         pill.appendChild(makeMeter(rec.result.score));
       }
 
-      if ((flagged || possible) && rec.expanded) {
+      if (flagged && rec.expanded) {
         const notAiBtn = document.createElement("button");
         notAiBtn.type = "button";
         notAiBtn.className = "pill-action";
@@ -570,7 +577,7 @@
 
       const togglePill = (e) => {
         e.stopPropagation();
-        if (!flagged && !possible) {
+        if (!flagged) {
           removeRecord(img);
           return;
         }
@@ -793,10 +800,17 @@
     if (!cached) return false;
 
     scannedUrlByImg.set(img, url);
-    if (cached.verdict === "likely_ai" || cached.verdict === "uncertain") {
+    if (meetsThreshold(cached)) {
       applyResult(img, url, cached, false);
     }
     return true;
+  }
+
+  function reapplyPageCache() {
+    if (!isActiveOnPage() || pageCache.size === 0) return;
+    for (const img of document.querySelectorAll("img")) {
+      applyCachedIfPresent(img);
+    }
   }
 
   function queueCacheLookup(img, url) {
@@ -827,7 +841,7 @@
           for (const img of imgs) {
             if (!img.isConnected) continue;
             scannedUrlByImg.set(img, url);
-            if (isActiveOnPage() && (result.verdict === "likely_ai" || result.verdict === "uncertain")) {
+            if (isActiveOnPage() && meetsThreshold(result)) {
               applyResult(img, url, result, false);
             }
           }
@@ -875,10 +889,8 @@
       const res = await chrome.runtime.sendMessage({ type: "SCAN_IMAGE", url });
       if (res?.ok && res.result) {
         pageCache.set(url, res.result);
-        if (img.isConnected && pickSharpUrl(img) === url) {
-          if (res.result.verdict === "likely_ai" || res.result.verdict === "uncertain") {
-            applyResult(img, url, res.result, false);
-          }
+        if (img.isConnected && pickSharpUrl(img) === url && meetsThreshold(res.result)) {
+          applyResult(img, url, res.result, false);
         }
       }
     } catch {
@@ -1036,6 +1048,7 @@
         if (!Array.isArray(settings.pausedSites)) settings.pausedSites = [];
         applyTheme();
         rerenderAll();
+        reapplyPageCache();
         syncScannerState();
       }
     });

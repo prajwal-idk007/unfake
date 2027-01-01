@@ -1,6 +1,7 @@
 const DEFAULTS = {
   enabled: true,
   mode: "tag",
+  threshold: 85,
   theme: "auto",
   showScore: true,
   autoScan: true,

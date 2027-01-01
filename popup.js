@@ -1,6 +1,7 @@
 const DEFAULTS = {
   enabled: true,
   mode: "tag",
+  threshold: 85,
   theme: "auto",
   showScore: true,
   autoScan: true,
@@ -19,6 +20,8 @@ const autoScanToggle = document.getElementById("autoScanToggle");
 const controlsEl = document.getElementById("controls");
 const statusText = document.getElementById("statusText");
 const modeHint = document.getElementById("modeHint");
+const thresholdSlider = document.getElementById("thresholdSlider");
+const thresholdValue = document.getElementById("thresholdValue");
 const siteNameEl = document.getElementById("siteName");
 const pauseSiteBtn = document.getElementById("pauseSiteBtn");
 const modeButtons = Array.from(document.querySelectorAll(".seg-btn[data-mode]"));
@@ -28,6 +31,7 @@ const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 let state = { ...DEFAULTS };
 let currentHost = null;
 let modelStatus = { status: "idle", progress: null, backend: null, error: null };
+let thresholdSaveTimer = null;
 
 function hasStorage() {
   return typeof chrome !== "undefined" && Boolean(chrome.storage?.local);
@@ -93,6 +97,14 @@ function applyTheme() {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
 
+function renderThreshold(value) {
+  const clamped = Math.min(99, Math.max(50, Math.round(Number(value) || 85)));
+  const pct = ((clamped - 50) / (99 - 50)) * 100;
+  thresholdSlider.value = String(clamped);
+  thresholdSlider.style.setProperty("--fill", `${pct}%`);
+  thresholdValue.textContent = `${clamped}%`;
+}
+
 function render() {
   const isPaused = Boolean(currentHost && state.pausedSites.includes(currentHost));
 
@@ -101,6 +113,7 @@ function render() {
   scoreToggle.checked = state.showScore;
   autoScanToggle.checked = state.autoScan;
   controlsEl.classList.toggle("is-off", !state.enabled || isPaused);
+  renderThreshold(state.threshold);
 
   for (const btn of modeButtons) {
     const active = btn.dataset.mode === state.mode;
@@ -152,6 +165,21 @@ scoreToggle.addEventListener("change", () => {
 
 autoScanToggle.addEventListener("change", () => {
   saveState({ autoScan: autoScanToggle.checked });
+});
+
+thresholdSlider.addEventListener("input", () => {
+  const val = Number(thresholdSlider.value);
+  state.threshold = val;
+  renderThreshold(val);
+  clearTimeout(thresholdSaveTimer);
+  thresholdSaveTimer = setTimeout(() => {
+    if (hasStorage()) chrome.storage.local.set({ threshold: val });
+  }, 70);
+});
+
+thresholdSlider.addEventListener("change", () => {
+  clearTimeout(thresholdSaveTimer);
+  saveState({ threshold: Number(thresholdSlider.value) });
 });
 
 function bindRadioGroup(buttons, key, datasetProp) {
