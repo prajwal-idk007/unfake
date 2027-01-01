@@ -7,25 +7,28 @@ const pool = [];
 const pending = new Map();
 let nextId = 1;
 let primaryReady = false;
+let primaryBackend = null;
 
-function spawnWorker(isPrimary) {
+function spawnWorker(isPrimary, allowWebGpu = true) {
   const worker = new Worker("worker.js");
   const entry = { worker, busy: 0 };
 
   worker.postMessage({
     type: "CONFIG",
     threads: threadsPerWorker,
-    quiet: !isPrimary
+    quiet: !isPrimary,
+    allowWebGpu
   });
 
   worker.onmessage = async (e) => {
     const data = e.data || {};
     if (data.type === "MODEL_STATUS") {
+      if (data.backend) primaryBackend = data.backend;
       if (data.status === "ready" && !primaryReady) {
         primaryReady = true;
         // Spawn secondary worker only after model.onnx is cached locally
         while (pool.length < desiredWorkers) {
-          const extra = spawnWorker(false);
+          const extra = spawnWorker(false, primaryBackend === "webgpu");
           extra.worker.postMessage({ id: 0, type: "WARMUP_MODEL" });
         }
       }

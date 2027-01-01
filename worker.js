@@ -16,8 +16,28 @@ ort.env.wasm.numThreads = self.crossOriginIsolated
 let sessionPromise = null;
 let activeBackend = null;
 let reportProgress = true;
+let allowWebGpu = true;
 const cropCanvas = new OffscreenCanvas(INPUT_SIZE, INPUT_SIZE);
 const cropCtx = cropCanvas.getContext("2d", { willReadFrequently: true });
+
+function canTryWebGpu() {
+  if (!allowWebGpu || !navigator.gpu) return false;
+  // Linux Chrome disables WebGPU by default and logs an adapter warning on probe
+  const platform = (navigator.userAgentData?.platform || navigator.platform || "").toLowerCase();
+  if (platform.includes("linux") && !platform.includes("android")) return false;
+  try {
+    const gl = new OffscreenCanvas(1, 1).getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    if (!gl) return false;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    if (ext) {
+      const renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "");
+      if (/swiftshader|llvmpipe|softpipe|basic render/i.test(renderer)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function reportStatus(status, extra = {}) {
   if (!reportProgress) return;
@@ -86,7 +106,7 @@ async function fetchModelBytes() {
 async function createSession(modelBytes) {
   reportStatus("loading");
 
-  if (navigator.gpu) {
+  if (canTryWebGpu()) {
     try {
       const adapter = await navigator.gpu.requestAdapter();
       if (adapter) {
@@ -97,7 +117,7 @@ async function createSession(modelBytes) {
         return session;
       }
     } catch {
-      // Fall back to WASM when WebGPU session init fails on a device
+      // Fall back to multi-threaded CPU WASM cleanly
     }
   }
 
@@ -218,9 +238,10 @@ async function analyzeWithModel(buffer) {
 }
 
 self.onmessage = async (e) => {
-  const { id, type, url, threads, quiet } = e.data || {};
+  const { id, type, url, threads, quiet, allowWebGpu: gpuFlag } = e.data || {};
   if (type === "CONFIG") {
     if (typeof quiet === "boolean") reportProgress = !quiet;
+    if (typeof gpuFlag === "boolean") allowWebGpu = gpuFlag;
     if (typeof threads === "number" && self.crossOriginIsolated) {
       ort.env.wasm.numThreads = threads;
     }
