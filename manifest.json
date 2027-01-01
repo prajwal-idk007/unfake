@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Deslop",
+  "name": "Unfake",
   "version": "0.1.0",
   "description": "Tag, blur, or block likely AI-generated images locally on your device.",
   "permissions": [
@@ -36,7 +36,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Deslop",
+    "default_title": "Unfake",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",

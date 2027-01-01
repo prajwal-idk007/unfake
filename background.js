@@ -38,7 +38,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({
     id: MENU_ID,
-    title: "Check if AI with Deslop",
+    title: "Check if AI with Unfake",
     contexts: ["image"]
   });
 });
