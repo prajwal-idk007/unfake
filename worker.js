@@ -7,11 +7,27 @@ const INPUT_SIZE = 384;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
 
+ort.env.logLevel = "error";
 ort.env.wasm.wasmPaths = new URL("libs/", self.location.href).href;
 // Multi-threaded SIMD WASM needs SharedArrayBuffer (COOP + COEP in manifest)
 ort.env.wasm.numThreads = self.crossOriginIsolated
   ? Math.min(6, Math.max(2, navigator.hardwareConcurrency || 4))
   : 1;
+
+// Chromium on Windows logs a warning whenever powerPreference is passed to requestAdapter
+if (navigator.gpu && typeof navigator.gpu.requestAdapter === "function") {
+  const platform = (navigator.userAgentData?.platform || navigator.platform || "").toLowerCase();
+  if (platform.includes("win")) {
+    const rawRequestAdapter = navigator.gpu.requestAdapter.bind(navigator.gpu);
+    navigator.gpu.requestAdapter = (options) => {
+      if (options && "powerPreference" in options) {
+        const { powerPreference: _ignored, ...rest } = options;
+        return Object.keys(rest).length ? rawRequestAdapter(rest) : rawRequestAdapter();
+      }
+      return rawRequestAdapter(options);
+    };
+  }
+}
 
 let sessionPromise = null;
 let activeBackend = null;
@@ -110,8 +126,10 @@ async function createSession(modelBytes) {
     try {
       const adapter = await navigator.gpu.requestAdapter();
       if (adapter) {
+        ort.env.webgpu.adapter = adapter;
         const session = await ort.InferenceSession.create(modelBytes, {
-          executionProviders: ["webgpu"]
+          executionProviders: ["webgpu"],
+          logSeverityLevel: 3
         });
         activeBackend = "webgpu";
         return session;
@@ -123,7 +141,8 @@ async function createSession(modelBytes) {
 
   const session = await ort.InferenceSession.create(modelBytes, {
     executionProviders: ["wasm"],
-    graphOptimizationLevel: "all"
+    graphOptimizationLevel: "all",
+    logSeverityLevel: 3
   });
   activeBackend = "wasm";
   return session;
